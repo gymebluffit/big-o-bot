@@ -213,10 +213,13 @@
     $('barLo').style.width = (eq.lo * 100) + '%'; $('valLo').textContent = (eq.lo * 100).toFixed(1) + '%';
     $('barScoop').style.width = (eq.scoop * 100) + '%'; $('valScoop').textContent = (eq.scoop * 100).toFixed(1) + '%';
 
+    const potNow = res.meta.pot;
+    const pc = x => (x * 100).toFixed(1) + '%';
     $('statRow').innerHTML =
       `<span class="stat">Pot odds <b>${res.required > 0 ? (res.required * 100).toFixed(1) + '%' : '—'}</b></span>` +
-      `<span class="stat">Split or partial <b>${(eq.partial * 100).toFixed(1)}%</b></span>` +
-      `<span class="stat">Total loss <b>${(eq.loss * 100).toFixed(1)}%</b></span>` +
+      `<span class="stat">Expected win <b>${pc(eq.combined)} ≈ ${(eq.combined * potNow).toFixed(1)} of ${potNow}</b></span>` +
+      `<span class="stat">Win any share <b>${pc(1 - eq.loss)}</b></span>` +
+      `<span class="stat">Pot splits <b>full ${pc(eq.scoop)} · ¾ ${pc(eq.share75 || 0)} · ½ ${pc(eq.share50 || 0)} · ¼ ${pc(eq.share25 || 0)} · none ${pc(eq.loss)}</b></span>` +
       `<span class="stat">Low deals <b>${(eq.lowRate * 100).toFixed(0)}%</b></span>` +
       `<span class="stat">Sims <b>${eq.sims.toLocaleString()}</b></span>`;
 
@@ -234,14 +237,28 @@
       cards += box('Low cards', h.lowCards + ' / 5 (' + f.lowPotential + ')');
       cards += box('Straight potential', f.straighty >= 3 ? 'good' : f.straighty >= 1.5 ? 'medium' : 'poor');
     } else {
-      cards += box('High hand', h.hiName || '—');
-      cards += box('Low', h.lowMade ? h.lowName : (h.canEverLow ? 'not yet' : 'impossible'));
-      if (h.hiOuts != null) cards += box('High outs', h.hiOuts + ' ' + h.hiOutsWhere);
-      if (h.street === 'turn') cards += box('Low outs', h.lowOuts + ' river cards to a low');
-      if (h.street === 'flop') cards += box('Live low cards', h.liveLowCards + ' can still make a low by the river');
+      cards += box('High hand', (h.hiName || '—') + (h.hiIsNuts ? ' ✓' : ''));
+      if (h.hiIsNuts != null) cards += box('High nuts?', h.hiIsNuts ? 'Yes — unbeatable' : 'No');
+      cards += box('Low', h.lowMade ? h.lowName + (h.loIsNuts ? ' (nut low)' : '') : (h.canEverLow ? 'not yet' : 'impossible'));
+      if (h.hiOuts != null) {
+        cards += box('Nut outs', `${h.nutHiOuts} of ${h.outTotal} (${((h.nutHiOuts / h.outTotal) * 100).toFixed(0)}%) ${h.hiOutsWhere}`);
+        cards += box('Improve high', `${h.hiOuts} of ${h.outTotal}`);
+      }
+      if (h.lowOuts != null && h.canEverLow && !h.lowMade) {
+        cards += box('Low outs', `${h.lowOuts} of ${h.outTotal} (${((h.lowOuts / h.outTotal) * 100).toFixed(0)}%) ${h.lowOutsWhere}`);
+        cards += box('Nut low outs', `${h.nutLowOuts} of ${h.outTotal} (${((h.nutLowOuts / h.outTotal) * 100).toFixed(0)}%)`);
+        if (h.liveLowCards != null) cards += box('Low alive by river', `${h.liveLowCards} of ${h.outTotal} (${((h.liveLowCards / h.outTotal) * 100).toFixed(0)}%)`);
+      }
+      if (h.street !== 'river' && h.street !== 'preflop' && (eq.lowAtTurn > 0.005 || eq.lowAtRiver > 0.005)) {
+        const bits = [];
+        if (eq.lowAtTurn > 0.005) bits.push(`turn ${((eq.lowBeatenTurn / eq.lowAtTurn) * 100).toFixed(1)}%`);
+        if (eq.lowAtRiver > 0.005) bits.push(`river ${((eq.lowBeatenRiver / eq.lowAtRiver) * 100).toFixed(1)}%`);
+        cards += box('Low counterfeited', bits.join(' · '));
+      }
       if (h.street === 'river' && !h.lowMade) cards += box('Low', h.canEverLow ? 'no low for you' : 'impossible');
     }
-    cards += box('Hand equity', (eq.combined * 100).toFixed(1) + '% of the pot');
+    cards += box('Hand equity', (eq.combined * 100).toFixed(1) + '% of the pot' +
+      (potNow != null ? ` ≈ ${(eq.combined * potNow).toFixed(1)} of ${potNow}` : ''));
     $('handRead').innerHTML = cards;
   }
   function box(label, val) { return `<div><span>${label}</span>${val}</div>`; }

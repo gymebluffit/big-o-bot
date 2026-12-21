@@ -349,9 +349,12 @@
     const fullBoard = new Int32Array(5);
     const heroHole = hole;
     const villHole = [0, 0, 0, 0, 0];
+    const vHoles = new Int32Array(Math.max(nVill, 1) * 5);
 
     let hiWin = 0, hiTie = 0, loWin = 0, loTie = 0;
     let scoop = 0, loss = 0, shareSum = 0, lowDealt = 0;
+    let b25 = 0, b50 = 0, b75 = 0;
+    let lowAtTurn = 0, lowBeatenTurn = 0, lowAtRiver = 0, lowBeatenRiver = 0;
 
     for (let sim = 0; sim < sims; sim++) {
       used.set(fixed);
@@ -392,6 +395,7 @@
             villHole[k] = rem[idx]; used[rem[idx]] = 1; rem.splice(idx, 1);
           }
         }
+        for (let k = 0; k < 5; k++) vHoles[v * 5 + k] = villHole[k];
         const ve = evalOmaha(villHole, fullBoard);
         if (ve.hi > hiMax) { hiMax = ve.hi; hiCount = 1; }
         else if (ve.hi === hiMax) hiCount++;
@@ -401,6 +405,17 @@
         }
       }
 
+      // low counterfeiting: your low at the turn vs at the river
+      const board4 = fullBoard.subarray(0, 4);
+      const heroTLo = evalOmaha(heroHole, board4).lo;
+      let vTBest = -1;
+      for (let v = 0; v < nVill; v++) {
+        const tl = evalOmaha(vHoles.subarray(v * 5, v * 5 + 5), board4).lo;
+        if (tl > vTBest) vTBest = tl;
+      }
+      if (heroTLo >= 0) { lowAtTurn++; if (vTBest > heroTLo) lowBeatenTurn++; }
+      if (heroLo >= 0) { lowAtRiver++; if (loBest > heroLo) lowBeatenRiver++; }
+
       const heroHiWins = heroHi === hiMax;
       const hiShare = heroHiWins ? (hiCount > 1 ? 0.5 : 1) : 0;
       const lowExists = loBest >= 0;
@@ -409,6 +424,9 @@
 
       const share = hiShare * (lowExists ? 0.5 : 1) + loShare * 0.5;
       shareSum += share;
+      if (share === 0.25) b25++;
+      else if (share === 0.5) b50++;
+      else if (share === 0.75) b75++;
       if (share === 1) scoop++;
       else if (share === 0) loss++;
       if (heroHiWins) { if (hiCount > 1) hiTie++; else hiWin++; }
@@ -426,7 +444,14 @@
       scoop: scoop / sims,
       loss: loss / sims,
       partial: 1 - scoop / sims - loss / sims,
-      lowRate: lowDealt / sims
+      lowRate: lowDealt / sims,
+      share25: b25 / sims,
+      share50: b50 / sims,
+      share75: b75 / sims,
+      lowAtTurn: lowAtTurn / sims,
+      lowBeatenTurn: lowBeatenTurn / sims,
+      lowAtRiver: lowAtRiver / sims,
+      lowBeatenRiver: lowBeatenRiver / sims
     };
   }
 
@@ -459,7 +484,9 @@
     const batch = 400;
     let done = 0;
     // accumulate partial results by re-running core on batches
-    const acc = { sims: 0, hi: 0, lo: 0, combined: 0, scoop: 0, loss: 0, partial: 0, lowRate: 0 };
+    const acc = { sims: 0, hi: 0, lo: 0, combined: 0, scoop: 0, loss: 0, partial: 0, lowRate: 0,
+      share25: 0, share50: 0, share75: 0,
+      lowAtTurn: 0, lowBeatenTurn: 0, lowAtRiver: 0, lowBeatenRiver: 0 };
     while (done < total) {
       const n = Math.min(batch, total - done);
       const r = equityCore(Object.assign({}, opts, { sims: n }));
@@ -468,6 +495,9 @@
       acc.combined += r.combined * r.sims; acc.scoop += r.scoop * r.sims;
       acc.loss += r.loss * r.sims; acc.partial += r.partial * r.sims;
       acc.lowRate += r.lowRate * r.sims;
+      acc.share25 += r.share25 * r.sims; acc.share50 += r.share50 * r.sims; acc.share75 += r.share75 * r.sims;
+      acc.lowAtTurn += r.lowAtTurn * r.sims; acc.lowBeatenTurn += r.lowBeatenTurn * r.sims;
+      acc.lowAtRiver += r.lowAtRiver * r.sims; acc.lowBeatenRiver += r.lowBeatenRiver * r.sims;
       done += n;
       if (onProgress) onProgress(done, total);
       if (done < total) await sleep0();
@@ -476,7 +506,10 @@
     return {
       sims: s, hi: acc.hi / s, lo: acc.lo / s, combined: acc.combined / s,
       scoop: acc.scoop / s, loss: acc.loss / s, partial: acc.partial / s,
-      lowRate: acc.lowRate / s
+      lowRate: acc.lowRate / s,
+      share25: acc.share25 / s, share50: acc.share50 / s, share75: acc.share75 / s,
+      lowAtTurn: acc.lowAtTurn / s, lowBeatenTurn: acc.lowBeatenTurn / s,
+      lowAtRiver: acc.lowAtRiver / s, lowBeatenRiver: acc.lowBeatenRiver / s
     };
   }
 
@@ -575,6 +608,88 @@
   }
 
   /* ------------------------------------------------------------------ *
+   *  Nut-hand scans: what the next card does for the BEST possible hand
+   * ------------------------------------------------------------------ */
+  function low5(c1, c2, c3, c4, c5) {
+    let v1 = lowVal(c1 >> 2), v2 = lowVal(c2 >> 2), v3 = lowVal(c3 >> 2),
+        v4 = lowVal(c4 >> 2), v5 = lowVal(c5 >> 2);
+    if (v1 > 8 || v2 > 8 || v3 > 8 || v4 > 8 || v5 > 8) return -1;
+    let t;
+    if (v1 > v2) { t = v1; v1 = v2; v2 = t; }
+    if (v2 > v3) { t = v2; v2 = v3; v3 = t; }
+    if (v3 > v4) { t = v3; v3 = v4; v4 = t; }
+    if (v4 > v5) { t = v4; v4 = v5; v5 = t; }
+    if (v1 > v2) { t = v1; v1 = v2; v2 = t; }
+    if (v2 > v3) { t = v2; v2 = v3; v3 = t; }
+    if (v3 > v4) { t = v3; v3 = v4; v4 = t; }
+    if (v1 > v2) { t = v1; v1 = v2; v2 = t; }
+    if (v2 > v3) { t = v2; v2 = v3; v3 = t; }
+    if (v1 > v2) { t = v1; v1 = v2; v2 = t; }
+    if (v1 === v2 || v2 === v3 || v3 === v4 || v4 === v5) return -1;
+    return ((16 - v1) << 16) | ((16 - v2) << 12) | ((16 - v3) << 8) | ((16 - v4) << 4) | (16 - v5);
+  }
+
+  /* Best hand ANY single villain could hold: any 2 of `rem` + 3 of `ext`.
+   * `excl` = card id to skip (the future card being tested), or -1.
+   * Returns {hi: best high score, lo: best qualifying low score or -1}. */
+  function villainMaxHiLo(ext, rem, excl) {
+    let hi = -1, lo = -1;
+    const bn = ext.length;
+    for (let i = 0; i < rem.length - 1; i++) {
+      const a = rem[i]; if (a === excl) continue;
+      for (let j = i + 1; j < rem.length; j++) {
+        const b = rem[j]; if (b === excl) continue;
+        for (let x = 0; x < bn - 2; x++) {
+          const p = ext[x];
+          for (let y = x + 1; y < bn - 1; y++) {
+            const q = ext[y];
+            for (let z = y + 1; z < bn; z++) {
+              const r = ext[z];
+              const s = eval5(a, b, p, q, r);
+              if (s > hi) hi = s;
+              const l = low5(a, b, p, q, r);
+              if (l > lo) lo = l;
+            }
+          }
+        }
+      }
+    }
+    return { hi, lo };
+  }
+
+  /* Scan every unseen next-street card:
+   *  - improve:  strictly improves your high hand
+   *  - hiNut:    gives you the UNBEATABLE best high hand (the nuts)
+   *  - loMake:   gives you a qualifying low
+   *  - loNut:    gives you the unbeatable best low (the nut low)          */
+  function outsScan(hole, board) {
+    const seen = new Uint8Array(52);
+    for (const id of hole) seen[id] = 1;
+    for (const id of board) seen[id] = 1;
+    const rem = [];
+    for (let i = 0; i < 52; i++) if (!seen[i]) rem.push(i);
+    const cur = evalOmaha(hole, board);
+    const curHi = cur.hi;
+    const ext = new Array(board.length + 1);
+    for (let i = 0; i < board.length; i++) ext[i] = board[i];
+    let total = 0, improve = 0, hiNut = 0, loMake = 0, loNut = 0;
+    for (const c of rem) {
+      total++;
+      ext[board.length] = c;
+      const he = evalOmaha(hole, ext);
+      const heroHi = he.hi, heroLo = he.lo;
+      if (heroHi > curHi) improve++;
+      const vm = villainMaxHiLo(ext, rem, c);
+      if (heroHi >= vm.hi) hiNut++;
+      if (heroLo >= 0) {
+        loMake++;
+        if (heroLo >= vm.lo) loNut++;
+      }
+    }
+    return { total, improve, hiNut, loMake, loNut };
+  }
+
+  /* ------------------------------------------------------------------ *
    *  Hand description for the UI
    * ------------------------------------------------------------------ */
   function describeHand(hole, board) {
@@ -583,14 +698,17 @@
     const feats = street === 'preflop' ? handFeatures(hole) : null;
     const out = {
       street, lowCards, features: feats,
-      hiName: null, hiScore: -1, lowName: null, lowMade: false, lowPossible: false,
-      hiOuts: null, hiOutsWhere: null, lowOuts: null, lowOutsWhere: null,
+      hiName: null, hiScore: -1, loScore: -1, lowName: null, lowMade: false, lowPossible: false,
+      hiOuts: null, nutHiOuts: null, outTotal: null, hiOutsWhere: null,
+      lowOuts: null, nutLowOuts: null, lowOutsWhere: null,
+      hiIsNuts: null, loIsNuts: null,
       liveLowCards: null, canEverLow: lowCards >= 2
     };
     if (street === 'preflop') return out;
 
     const cur = evalOmaha(hole, board);
     out.hiScore = cur.hi;
+    out.loScore = cur.lo;
     out.hiName = nameFromHi(cur.hi);
     out.lowMade = cur.lo >= 0;
     out.lowPossible = cur.lo >= 0;
@@ -600,57 +718,55 @@
     const seen = new Uint8Array(52);
     for (const id of hole) seen[id] = 1;
     for (const id of board) seen[id] = 1;
+    const rem = [];
+    for (let i = 0; i < 52; i++) if (!seen[i]) rem.push(i);
+
+    // is the current hand unbeatable right now?
+    const vmNow = villainMaxHiLo(board, rem, -1);
+    out.hiIsNuts = out.hiScore >= vmNow.hi;
+    if (out.lowMade) out.loIsNuts = out.loScore >= vmNow.lo;
 
     if (street === 'river') return out;
 
-    // hi outs: unseen cards that strictly improve the made high hand
-    let hiOuts = 0;
-    const ext = board.slice();
-    for (let c = 0; c < 52; c++) {
-      if (seen[c]) continue;
-      ext[board.length] = c;
-      if (evalOmaha(hole, ext).hi > out.hiScore) hiOuts++;
-    }
-    out.hiOuts = hiOuts;
+    // outs to the next street
+    const scan = outsScan(hole, board);
+    out.outTotal = scan.total;
+    out.hiOuts = scan.improve;
+    out.nutHiOuts = scan.hiNut;
     out.hiOutsWhere = street === 'flop' ? 'on the turn' : 'on the river';
+    out.lowOutsWhere = out.hiOutsWhere;
 
     if (!out.canEverLow) {
-      out.lowOuts = 0; out.liveLowCards = 0;
+      out.lowOuts = 0; out.nutLowOuts = 0;
       return out;
     }
+    out.lowOuts = scan.loMake;
+    out.nutLowOuts = scan.loNut;
+    if (street === 'flop') out.liveLowCards = countLiveLow(hole, board);
+    return out;
+  }
 
-    if (street === 'turn') {
-      // river cards that complete a qualifying low
-      let n = 0;
-      for (let c = 0; c < 52; c++) {
-        if (seen[c]) continue;
-        ext[4] = c;
-        if (evalOmaha(hole, ext).lo >= 0) n++;
-      }
-      out.lowOuts = n;
-      out.lowOutsWhere = 'on the river';
-      return out;
-    }
-
-    // flop: live low cards — turn card c keeps a low alive if some river card d completes it
+  /* Flop only: turn cards after which some river card still completes a low. */
+  function countLiveLow(hole, board) {
+    const seen = new Uint8Array(52);
+    for (const id of hole) seen[id] = 1;
+    for (const id of board) seen[id] = 1;
     let live = 0;
-    const ext2 = [0, 0, 0, 0, 0];
-    ext2[0] = board[0]; ext2[1] = board[1]; ext2[2] = board[2];
+    const ext = board.slice(); ext.push(0);
     for (let c = 0; c < 52; c++) {
       if (seen[c]) continue;
-      if (lowVal(c >> 2) > 8) continue; // card >8 can never be part of a low
-      ext2[3] = c;
+      if (lowVal(c >> 2) > 8) continue;
+      ext[3] = c;
       let alive = false;
       for (let d = 0; d < 52; d++) {
         if (seen[d] || d === c) continue;
         if (lowVal(d >> 2) > 8) continue;
-        ext2[4] = d;
-        if (evalOmaha(hole, ext2).lo >= 0) { alive = true; break; }
+        ext[4] = d;
+        if (evalOmaha(hole, ext).lo >= 0) { alive = true; break; }
       }
       if (alive) live++;
     }
-    out.liveLowCards = live;
-    return out;
+    return live;
   }
 
   /* ------------------------------------------------------------------ *
@@ -690,14 +806,27 @@
 
     reasons.push(`Equity vs ${players - 1} opponent${players > 2 ? 's' : ''} (${RANGE_LABELS[range]}): ` +
       `${pct(eq)} total — high ${pct(equity.hi)}, low ${pct(equity.lo)}, scoop ${pct(equity.scoop)}.`);
+    reasons.push(`Expected share of the pot: ${pct(eq)} ≈ ${(eq * pot).toFixed(1)} of ${pot} chips — ` +
+      `the high and low halves split between everyone holding a winning share.`);
 
-    if (hand.hiName) reasons.push('Current high hand: ' + hand.hiName + '.');
+    if (hand.hiName) reasons.push('Current high hand: ' + hand.hiName + (hand.hiIsNuts ? " — the nuts (can't be beaten)." : '.'));
     if (street !== 'preflop') {
-      if (hand.lowMade) reasons.push('Low made: ' + hand.lowName + '.');
+      if (hand.lowMade) reasons.push('Low made: ' + hand.lowName + (hand.loIsNuts ? ' — the nut low.' : '.'));
       else if (!hand.canEverLow) reasons.push('No low possible (need two cards 8-or-better in your hand).');
-      else if (street === 'flop') reasons.push(`Low: ${hand.liveLowCards} live low card${hand.liveLowCards === 1 ? '' : 's'} can still complete a low by the river.`);
-      else if (street === 'turn') reasons.push(`Low: ${hand.lowOuts} river card${hand.lowOuts === 1 ? '' : 's'} complete a qualifying low.`);
-      if (hand.hiOuts != null) reasons.push(`High-hand outs ${hand.hiOutsWhere}: ${hand.hiOuts}.`);
+      else if (hand.lowOuts != null) {
+        reasons.push(`Low outs ${hand.lowOutsWhere}: ${hand.lowOuts} of ${hand.outTotal} cards make a low (${pct(hand.lowOuts / hand.outTotal)}), nut low: ${hand.nutLowOuts}.`);
+        if (street === 'flop') reasons.push(`Low alive by the river: ${hand.liveLowCards} of ${hand.outTotal} turn cards (${pct(hand.liveLowCards / hand.outTotal)}) still let a river card complete a low.`);
+      }
+      if (hand.hiOuts != null) {
+        reasons.push(`Nut outs ${hand.hiOutsWhere}: ${hand.nutHiOuts} of ${hand.outTotal} (${pct(hand.nutHiOuts / hand.outTotal)}) give you the unbeatable best hand.`);
+        reasons.push(`Improves your high hand anywhere: ${hand.hiOuts} of ${hand.outTotal}.`);
+      }
+      if (street !== 'river' && (equity.lowAtTurn > 0.005 || equity.lowAtRiver > 0.005)) {
+        const bits = [];
+        if (equity.lowAtTurn > 0.005) bits.push(`at the turn ${pct(equity.lowBeatenTurn / equity.lowAtTurn)}`);
+        if (equity.lowAtRiver > 0.005) bits.push(`by the river ${pct(equity.lowBeatenRiver / equity.lowAtRiver)}`);
+        reasons.push(`Low counterfeited: when you hold a low it's beaten ${bits.join(', ')}.`);
+      }
     } else {
       reasons.push(`Preflop: ${hand.lowCards}/5 low cards (low potential: ${hand.features.lowPotential})` +
         (hand.features.pairs.length || hand.features.trips ? `, pairs: ${hand.features.pairs.map(rankChar).join(', ') || (hand.features.trips ? 'trips' : '')}` : '') +
