@@ -106,11 +106,12 @@
         if (r4 === r5) return (7 << 20) | (r2 << 16) | (r1 << 12); // quads r2 kicker r1
         return (3 << 20) | (r2 << 16) | (r1 << 12) | (r5 << 8);    // trips r2 kickers r1,r5
       }
-      return (2 << 20) | (r1 << 16) | (r2 << 12) | (r4 << 8);      // pairs r1,r2 kicker r4
+      if (r4 === r5) return (2 << 20) | (r2 << 16) | (r4 << 12) | (r1 << 8); // two pair r2 & r4, kicker r1
+      return (1 << 20) | (r2 << 16) | (r1 << 12) | (r4 << 8) | (r5 << 4);    // one pair of r2, kickers r1,r4,r5
     }
     if (r3 === r4) {
       if (r4 === r5) return (3 << 20) | (r3 << 16) | (r1 << 12) | (r2 << 8);
-      return (2 << 20) | (r1 << 16) | (r3 << 12) | (r2 << 8);      // pairs r1,r3 kicker r2
+      return (1 << 20) | (r3 << 16) | (r1 << 12) | (r2 << 8) | (r5 << 4); // one pair of r3, kickers r1,r2,r5
     }
     if (r4 === r5) return (1 << 20) | (r4 << 16) | (r1 << 12) | (r2 << 8) | (r3 << 4);
     return (0 << 20) | (r1 << 16) | (r2 << 12) | (r3 << 8) | (r4 << 4) | r5;
@@ -608,7 +609,7 @@
     for (let c = 0; c < 52; c++) {
       if (seen[c]) continue;
       ext[board.length] = c;
-      if (evalOmaha(hole, ext).hi > cur.hi) hiOuts++;
+      if (evalOmaha(hole, ext).hi > out.hiScore) hiOuts++;
     }
     out.hiOuts = hiOuts;
     out.hiOutsWhere = street === 'flop' ? 'on the turn' : 'on the river';
