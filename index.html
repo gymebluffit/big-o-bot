@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Big O Strategy Assistant — 5-Card Omaha Hi-Lo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="logo">♠ <strong>BIG&nbsp;O</strong> Strategy Assistant</div>
+  <div class="sub">5-Card Pot-Limit Omaha Hi-Lo · 8-or-better · decision trainer</div>
+</header>
+
+<main class="layout">
+
+  <!-- ============ INPUTS ============ -->
+  <section class="panel" id="inputs">
+    <h2>1 · Table &amp; hand</h2>
+
+    <div class="row">
+      <label>Players in hand
+        <select id="players">
+          <option>9</option><option>8</option><option>7</option><option>6</option>
+          <option>5</option><option>4</option><option>3</option><option value="2">2 (HU)</option>
+        </select>
+      </label>
+      <label>Your position
+        <select id="position"></select>
+      </label>
+    </div>
+
+    <div class="row">
+      <label>Villain range
+        <select id="range">
+          <option value="typical" selected>Typical (top 25%)</option>
+          <option value="tight">Tight (top 15%)</option>
+          <option value="loose">Loose (top 35%)</option>
+          <option value="random">Random hands</option>
+        </select>
+      </label>
+      <label>Accuracy
+        <select id="accuracy">
+          <option value="fast">Fast (quick read)</option>
+          <option value="normal" selected>Normal</option>
+          <option value="precise">Precise (slower)</option>
+        </select>
+      </label>
+    </div>
+
+    <h3>Your 5 hole cards <span id="holeCount" class="count">0/5</span></h3>
+    <div class="slots" id="holeSlots"></div>
+
+    <h3>Board <span id="streetBadge" class="street">Preflop</span></h3>
+    <div class="slots" id="boardSlots"></div>
+
+    <div class="picker" id="picker"></div>
+
+    <div class="row small">
+      <label>Pot
+        <input type="number" id="pot" value="30" min="1" step="1">
+      </label>
+      <label>To call
+        <input type="number" id="toCall" value="0" min="0" step="1">
+      </label>
+      <label>Your stack
+        <input type="number" id="stack" value="1000" min="1" step="1">
+      </label>
+      <label>Big blind
+        <input type="number" id="bb" value="2" min="1" step="1">
+      </label>
+    </div>
+
+    <div class="actions">
+      <button id="goBtn">Get my move</button>
+      <button id="clearBtn" class="ghost">Clear cards</button>
+    </div>
+
+    <div class="progressWrap hidden" id="progressWrap">
+      <div class="progress"><div id="progressBar"></div></div>
+      <div id="progressText">0 / 0 sims</div>
+    </div>
+    <div id="error" class="error hidden"></div>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section class="panel" id="results">
+    <h2>2 · Your answer</h2>
+
+    <div id="idle" class="idle">
+      Enter your five cards (click a slot, then a card), set the pot and the amount
+      to call, and press <strong>Get my move</strong>.
+    </div>
+
+    <div id="answer" class="hidden">
+      <div class="actionBox">
+        <div class="actionChip" id="actionChip">—</div>
+        <div class="actionDetail" id="actionDetail"></div>
+      </div>
+
+      <div class="equityGrid">
+        <div class="eq"><span>Total equity</span><div class="bar"><div id="barTotal"></div></div><b id="valTotal">–</b></div>
+        <div class="eq"><span>High equity</span><div class="bar hi"><div id="barHi"></div></div><b id="valHi">–</b></div>
+        <div class="eq"><span>Low equity</span><div class="bar lo"><div id="barLo"></div></div><b id="valLo">–</b></div>
+        <div class="eq"><span>Scoop both</span><div class="bar scoop"><div id="barScoop"></div></div><b id="valScoop">–</b></div>
+      </div>
+
+      <div class="statRow" id="statRow"></div>
+
+      <h3>Why</h3>
+      <ul id="reasons"></ul>
+
+      <h3>Hand read</h3>
+      <div class="handRead" id="handRead"></div>
+    </div>
+
+    <h2>3 · Position guide <span class="hint" id="guideHint"></span></h2>
+    <table class="guide">
+      <thead><tr><th>Position</th><th>Open top</th><th>Equity needed</th><th>How to play it</th></tr></thead>
+      <tbody id="guideBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<footer>
+  <p><strong>How decisions are made:</strong> Monte-Carlo equity of your exact 5 cards against the selected
+  opponent ranges (every legal 2-from-hand + 3-from-board combo, high <em>and</em> A-5 low, 8-or-better).
+  Betting uses pot odds vs that equity with position and multi-way adjustments in a pot-limit framework.
+  Thresholds and sizing are training guidance, not a guarantee — play money, have fun, run it twice. </p>
+</footer>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
